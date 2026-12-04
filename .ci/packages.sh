@@ -91,7 +91,7 @@ if [ "${TARGET_ARCH}" != "${NATIVE_ARCH}" ]; then
         fi
 
         sudo apt-get update -q
-        sudo apt-get install -y "libpcre2-dev:${DEB_ARCH}" "libattr1-dev:${DEB_ARCH}" "zlib1g-dev:${DEB_ARCH}"
+        sudo apt-get install -y --allow-downgrades "libpcre2-dev:${DEB_ARCH}" "libattr1-dev:${DEB_ARCH}" "zlib1g-dev:${DEB_ARCH}"
     fi
     export PKG_CONFIG_PATH="/usr/lib/${TARGET_ARCH}-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
     EXTRA_CMAKE_ARGS="-DDEP_USE_JEMALLOC=OFF -DCROSS_COMPILE=ON"
