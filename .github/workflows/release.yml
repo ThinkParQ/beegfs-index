@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       BEEGFS_INDEX_VERSION: ${{ github.ref_name }}
     steps:
@@ -25,7 +25,7 @@ jobs:
             make libpcre2-dev libattr1-dev \
             pkg-config git wget xz-utils \
             autoconf automake libtool dpkg-dev rpm \
-            qemu-user-static
+            qemu-user-binfmt
 
       - name: Install zig
         run: |
