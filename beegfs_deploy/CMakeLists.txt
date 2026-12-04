@@ -72,7 +72,7 @@ set(CMAKE_MODULE_PATH "${GUFI_ROOT}/contrib/cmake" ${CMAKE_MODULE_PATH})
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads   REQUIRED)
-find_package(XATTR     REQUIRED)
+find_package(XATTR)
 
 if(XATTR_ATTR_XATTR_HEADER)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DCONFIG_ATTR_XATTR_H")
@@ -136,7 +136,7 @@ include_directories(
 # Use SYSTEM so these become -isystem rather than -I, ensuring any user-specified
 # -I paths (e.g. CFLAGS wrapper headers) take precedence in the search order.
 include_directories(SYSTEM
-  "${XATTR_INCLUDEDIR}"
+  /usr/include
 )
 
 set(COMMON_LIBRARIES
