@@ -55,61 +55,22 @@ case "${TARGET_ARCH}" in
 esac
 RPM_ARCH="${TARGET_ARCH}"
 
-# --- Temporary diagnostics for the Ubuntu 26.04 runner multiarch failure. Remove once decided. ---
-# Nothing here changes the build. Every command may fail. Output lines start with "### debug".
-DEBUG_PKGS="gcc-16-base libstdc++6 libgcc-s1 libc6 libc6-i386 zlib1g zlib1g-dev libpcre2-8-0 libpcre2-dev libattr1 libattr1-dev"
-DEBUG_PKGS_RE='(gcc-16-base|libstdc..6|libgcc-s1|libc6|libc6-i386|zlib1g|zlib1g-dev|libpcre2-8-0|libpcre2-dev|libattr1|libattr1-dev):amd64'
-
-ci_debug_before_apt() {
-    set +e +x
-    echo "### debug image: ${ImageOS:-?} ${ImageVersion:-?}; $(. /etc/os-release; echo "${PRETTY_NAME}"); $(apt-get --version | head -1)"
-    echo "### debug installed native versions"
-    # shellcheck disable=SC2086
-    dpkg-query -W -f='${Package}:${Architecture} ${Version} [${Multi-Arch}]\n' ${DEBUG_PKGS} 2>&1
-    echo "### debug apt sources and pins as shipped by the image"
-    for f in /etc/apt/sources.list /etc/apt/sources.list.d/* /etc/apt/apt-mirrors.txt /etc/apt/preferences /etc/apt/preferences.d/*; do
-        [ -f "$f" ] && { echo "--- $f"; cat "$f"; }
-    done
-    echo "### debug apt config of interest"
-    apt-config dump 2>/dev/null | grep -i -E 'snapshot|phased|default-release|solver|architecture'
-    echo "### debug holds: $(apt-mark showhold 2>/dev/null | tr '\n' ' ')"
-    echo "### debug package lists left by the image build (before our apt-get update)"
-    ls /var/lib/apt/lists/ 2>/dev/null | grep -v -E '^(partial|lock|auxfiles)$'
-    echo "### debug dpkg.log: how the native packages reached their versions"
-    zcat -f /var/log/dpkg.log* 2>/dev/null | grep -E " (install|upgrade|downgrade) ${DEBUG_PKGS_RE} " | sort | tail -60
-    echo "### debug apt history: the apt runs that touched them"
-    zcat -f /var/log/apt/history.log* 2>/dev/null | awk -v RS= -v re="${DEBUG_PKGS_RE}" \
-        '$0 ~ re { n=split($0,L,"\n"); for(i=1;i<=n;i++) if (L[i] ~ /^(Start-Date|Commandline)/) print L[i]; print "--" }' | tail -80
-    set -e -x
-}
-
-ci_debug_after_apt_update() {
-    set +e +x
-    echo "### debug policy: installed vs candidate per source, native and ${DEB_ARCH}"
-    # shellcheck disable=SC2086,SC2046
-    apt-cache policy ${DEBUG_PKGS} $(for p in ${DEBUG_PKGS}; do echo "${p}:${DEB_ARCH}"; done) 2>&1
-    echo "### debug simulated install, with versions (no change is made)"
-    apt-get install -s -V -y --allow-downgrades "libpcre2-dev:${DEB_ARCH}" "libattr1-dev:${DEB_ARCH}" "zlib1g-dev:${DEB_ARCH}" 2>&1 \
-        | grep -v -E '^(Inst|Conf|Remv) ' | head -80
-    echo "### debug sysroot alternative: download only, nothing installed"
-    d=$(mktemp -d)
-    ( cd "$d" && apt-get download "libpcre2-dev:${DEB_ARCH}" "libpcre2-8-0:${DEB_ARCH}" "libattr1-dev:${DEB_ARCH}" \
-          "libattr1:${DEB_ARCH}" "zlib1g-dev:${DEB_ARCH}" "zlib1g:${DEB_ARCH}" >/dev/null 2>&1; echo "### debug download exit $?"; ls )
-    rm -rf "$d"
-    set -e -x
-}
-# --- end diagnostics ---
 
 EXTRA_CMAKE_ARGS=""
 if [ "${TARGET_ARCH}" != "${NATIVE_ARCH}" ]; then
     if command -v apt-get >/dev/null 2>&1; then
-        ci_debug_before_apt
-        # Restrict existing sources to native arch before adding the foreign one.
+        # Restrict existing sources to the native arch before adding the foreign one.
         # Ubuntu 24.04+ uses deb822 format; older releases use sources.list.
+        # The restriction must also name apt's architecture variants. On Ubuntu 26.04 that is
+        # "amd64v3", the x86-64-v3 builds: same version as the baseline build, separate index.
+        # Without that index apt treats every installed variant as unavailable and replaces
+        # the ones this install touches with the baseline build, which it refuses as a downgrade.
         NATIVE_DEB_ARCH=$(dpkg --print-architecture)
+        APT_VARIANTS=$(apt-config dump --format '%v ' APT::Architecture-Variants 2>/dev/null \
+            | tr -s ' ' | sed 's/^ //; s/ $//')
         if [ -f "/etc/apt/sources.list.d/ubuntu.sources" ]; then
             if ! grep -q '^Architectures:' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null; then
-                sudo sed -i "/^Types: deb/a Architectures: ${NATIVE_DEB_ARCH}" \
+                sudo sed -i "/^Types: deb/a Architectures: ${NATIVE_DEB_ARCH}${APT_VARIANTS:+ ${APT_VARIANTS}}" \
                     /etc/apt/sources.list.d/ubuntu.sources
             fi
         elif ! grep -q '\[arch=' /etc/apt/sources.list 2>/dev/null; then
@@ -137,8 +98,7 @@ if [ "${TARGET_ARCH}" != "${NATIVE_ARCH}" ]; then
         fi
 
         sudo apt-get update -q
-        ci_debug_after_apt_update
-        sudo apt-get install -y --allow-downgrades "libpcre2-dev:${DEB_ARCH}" "libattr1-dev:${DEB_ARCH}" "zlib1g-dev:${DEB_ARCH}"
+        sudo apt-get install -y "libpcre2-dev:${DEB_ARCH}" "libattr1-dev:${DEB_ARCH}" "zlib1g-dev:${DEB_ARCH}"
     fi
     export PKG_CONFIG_PATH="/usr/lib/${TARGET_ARCH}-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
     EXTRA_CMAKE_ARGS="-DDEP_USE_JEMALLOC=OFF -DCROSS_COMPILE=ON"
