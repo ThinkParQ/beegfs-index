@@ -55,15 +55,22 @@ case "${TARGET_ARCH}" in
 esac
 RPM_ARCH="${TARGET_ARCH}"
 
+
 EXTRA_CMAKE_ARGS=""
 if [ "${TARGET_ARCH}" != "${NATIVE_ARCH}" ]; then
     if command -v apt-get >/dev/null 2>&1; then
-        # Restrict existing sources to native arch before adding the foreign one.
+        # Restrict existing sources to the native arch before adding the foreign one.
         # Ubuntu 24.04+ uses deb822 format; older releases use sources.list.
+        # The restriction must also name apt's architecture variants. On Ubuntu 26.04 that is
+        # "amd64v3", the x86-64-v3 builds: same version as the baseline build, separate index.
+        # Without that index apt treats every installed variant as unavailable and replaces
+        # the ones this install touches with the baseline build, which it refuses as a downgrade.
         NATIVE_DEB_ARCH=$(dpkg --print-architecture)
+        APT_VARIANTS=$(apt-config dump --format '%v ' APT::Architecture-Variants 2>/dev/null \
+            | tr -s ' ' | sed 's/^ //; s/ $//')
         if [ -f "/etc/apt/sources.list.d/ubuntu.sources" ]; then
             if ! grep -q '^Architectures:' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null; then
-                sudo sed -i "/^Types: deb/a Architectures: ${NATIVE_DEB_ARCH}" \
+                sudo sed -i "/^Types: deb/a Architectures: ${NATIVE_DEB_ARCH}${APT_VARIANTS:+ ${APT_VARIANTS}}" \
                     /etc/apt/sources.list.d/ubuntu.sources
             fi
         elif ! grep -q '\[arch=' /etc/apt/sources.list 2>/dev/null; then
